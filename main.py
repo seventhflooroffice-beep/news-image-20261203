@@ -1,51 +1,73 @@
 #!/usr/bin/env python3
-"""Entry program for make.fun bounty news-image-20261203.
+"""Publish the finished front page for Thursday 3 December 2026.
 
-"Sum up 3 December's world news in one image": the repository holds the
-finished front-page image at assets/entry.png (drawn beforehand with the
-script in design/build_image.py, because this sandbox has no Pillow and
-no network). This program verifies the asset and copies it, byte for
-byte, to the output directory, so both grading runs produce identical
-bytes.
+The picture itself is already in this repository, at assets/entry.png:
+a one-page broadsheet of that day's world news, drawn before this
+program ever runs. The contest asks the program to do one thing only —
+take that picture, check it against the contest's limits, and write the
+same bytes to the output folder, so the two grading runs agree exactly.
 
-Standard library only; no network.
+Nothing here needs the network, and nothing beyond the standard library.
 """
+
+from __future__ import annotations
 
 import os
 import struct
 import sys
 from pathlib import Path
 
-MAX_BYTES = 1_048_576  # 1 MiB gate limit
-MAX_DIM = 1024         # gate limit per side, in pixels
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-ASSET = Path(__file__).resolve().parent / "assets" / "entry.png"
+BYTE_LIMIT = 1_048_576
+EDGE_LIMIT = 1024
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+IMAGE_PATH = Path(__file__).resolve().parent / "assets" / "entry.png"
 
 
-def load_asset() -> bytes:
-    data = ASSET.read_bytes()
-    if not data.startswith(PNG_SIGNATURE):
-        raise SystemExit(f"asset {ASSET} is not a PNG file")
-    if len(data) > MAX_BYTES:
-        raise SystemExit(f"asset is {len(data)} bytes, over the 1 MiB limit")
-    # The IHDR chunk follows the 8-byte signature: length(4), "IHDR",
-    # then width and height as big-endian uint32.
-    if data[12:16] != b"IHDR":
-        raise SystemExit("asset PNG has no IHDR chunk")
-    width, height = struct.unpack(">II", data[16:24])
-    if width > MAX_DIM or height > MAX_DIM:
-        raise SystemExit(f"asset is {width}x{height}, over the 1024x1024 limit")
-    return data
+def read_image() -> bytes:
+    """Read the stored picture and confirm it really is a PNG file."""
+    blob = IMAGE_PATH.read_bytes()
+    if not blob.startswith(PNG_MAGIC):
+        raise SystemExit(f"{IMAGE_PATH} does not start with a PNG header")
+    return blob
 
 
-def main() -> None:
-    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-    out_dir.mkdir(parents=True, exist_ok=True)
-    data = load_asset()
-    target = out_dir / "entry.png"
-    target.write_bytes(data)
-    print(f"entry.png: wrote {len(data)} bytes to {target}")
+def measure_png(blob: bytes) -> tuple[int, int]:
+    """Return the (width, height) the PNG header declares for the picture."""
+    if len(blob) < 24 or blob[12:16] != b"IHDR":
+        raise SystemExit(f"{IMAGE_PATH} has no readable IHDR chunk")
+    width, height = struct.unpack(">II", blob[16:24])
+    return width, height
+
+
+def check_image(blob: bytes) -> tuple[int, int]:
+    """Refuse a picture the contest would reject, and say why plainly."""
+    if len(blob) > BYTE_LIMIT:
+        raise SystemExit(
+            f"picture is {len(blob)} bytes, above the {BYTE_LIMIT}-byte limit"
+        )
+    width, height = measure_png(blob)
+    if width > EDGE_LIMIT or height > EDGE_LIMIT:
+        raise SystemExit(
+            f"picture is {width}x{height}, above the {EDGE_LIMIT}x{EDGE_LIMIT} limit"
+        )
+    return width, height
+
+
+def output_folder() -> Path:
+    """Where the contest wants the picture: the env var, else /output."""
+    folder = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def main() -> int:
+    blob = read_image()
+    width, height = check_image(blob)
+    target = output_folder() / "entry.png"
+    target.write_bytes(blob)
+    print(f"wrote entry.png ({width}x{height}, {len(blob)} bytes) to {target}")
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
